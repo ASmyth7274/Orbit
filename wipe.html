@@ -1,0 +1,13 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>wipe</title>
+<body style="background:#111;color:#eee;font-family:monospace;padding:2em">
+<p id="s">wiping orbitdb…</p>
+<script>
+/* Test helper: deletes the app DB. Must run from a page other than the app
+   itself (open connections block deleteDatabase). */
+const rq = indexedDB.deleteDatabase('orbitdb');
+rq.onsuccess = () => { document.title = 'WIPED'; s.textContent = 'orbitdb deleted ✔'; };
+rq.onerror = () => { document.title = 'ERROR'; s.textContent = 'error: ' + rq.error; };
+rq.onblocked = () => { document.title = 'BLOCKED'; s.textContent = 'blocked — close the app tab first'; };
+</script>
