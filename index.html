@@ -19,10 +19,7 @@
   --accent:#7c9cff; --accent2:#b58cff; --good:#4ade80; --warn:#fbbf24; --bad:#f87171;
   --r:18px; --rs:12px; --shadow:0 10px 30px rgba(0,0,0,.35);
   --dur:.22s; --ease:cubic-bezier(.4,0,.2,1); --spring:cubic-bezier(.34,1.56,.64,1);
-  /* nav-bar geometry — all set by healViewport(), never trusted from env() alone */
-  --navFloor:8px;   /* minimum home-indicator clearance for this device class */
   --navExtra:0px;   /* user nudge (Settings → Nav bar position) */
-  --tabH:74px;      /* measured bar height, used for main's bottom padding */
 }
 [data-theme=light]{
   --bg:#eef0f8; --bg2:#e4e8f5; --surface:#ffffff; --surface2:#f2f4fc; --surface3:#e7eafa;
@@ -35,8 +32,13 @@
 }
 /* ============ shell (iOS landmine architecture: fixed body, internal scroll) ============ */
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
-html{-webkit-text-size-adjust:100%}
+/* html needs an explicit height: without it the healer's taller body gets
+   clipped at the initial containing block (learned the hard way in IronLog) */
+html{height:100%;overflow:hidden;-webkit-text-size-adjust:100%;text-size-adjust:100%}
 body{
+  /* Shell pinned to the viewport EDGES, never sized by height units — 100dvh
+     and innerHeight both misreport in iOS standalone. The healer may override
+     this height; html above must grow with it. */
   position:fixed; inset:0; overflow:hidden;
   background:var(--bg); color:var(--text);
   font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,sans-serif;
@@ -48,10 +50,13 @@ body{
   background:radial-gradient(120% 90% at 80% -10%, #1a1f42 0%, transparent 55%),
              radial-gradient(120% 100% at 0% 110%, #141a38 0%, transparent 50%), var(--bg);
 }
-#app{position:absolute;inset:0;display:flex;flex-direction:column;min-height:0}
+#app{position:absolute;inset:0;display:flex;flex-direction:column}
 main{
-  flex:1; overflow-y:auto; overflow-x:hidden; -webkit-overflow-scrolling:touch; overscroll-behavior-y:contain;
-  padding:4px 16px calc(var(--tabH) + var(--navExtra) + 26px);
+  /* internal scroller: the document itself never scrolls, so Safari's
+     collapsing chrome can't reflow the shell */
+  flex:1 1 auto; min-height:0;
+  overflow-y:auto; overflow-x:hidden; -webkit-overflow-scrolling:touch; overscroll-behavior:contain;
+  padding:4px 16px 26px;
 }
 .wrap{max-width:640px;margin:0 auto}
 header#hdr{
@@ -63,13 +68,13 @@ header#hdr{
 .uname{font-family:ui-serif,Georgia,'Times New Roman',serif;font-style:italic;font-weight:700;color:var(--text)}
 .hrow{display:flex;align-items:center;justify-content:space-between;max-width:640px;margin:0 auto}
 /* ============ tab bar ============ */
-/* Direct child of <body>, NOT of #app. body is position:fixed;inset:0 with no
-   height set, so it always resolves to the true viewport — meaning the bar is
-   pinned to the real bottom edge and the viewport healer can never shift it. */
+/* A FLEX ITEM at the end of the #app column — never absolutely positioned.
+   It therefore follows the shell's healed height and lands on the true bottom
+   edge. (Pinning it to body/viewport instead put it ~93pt too high.) */
 #tabbar{
-  position:absolute; left:0; right:0; bottom:0; z-index:40;
+  flex:0 0 auto; z-index:40;
   display:flex; justify-content:space-around; align-items:flex-start;
-  padding:10px 8px calc(max(env(safe-area-inset-bottom, 0px), var(--navFloor)) + var(--navExtra));
+  padding:10px 8px calc(env(safe-area-inset-bottom, 0px) + 10px + var(--navExtra));
   background:color-mix(in srgb, var(--bg2) 78%, transparent);
   -webkit-backdrop-filter:blur(18px); backdrop-filter:blur(18px);
   border-top:1px solid var(--line);
@@ -83,6 +88,12 @@ header#hdr{
 .tab svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .tab.on{color:var(--accent)}
 .tab:active{transform:scale(.9)}
+/* Applied by the healer when iOS reports safe-area-inset-bottom as 0 despite
+   the home indicator being present. Anything that pads for the bottom inset
+   needs the same explicit floor, not just the nav. */
+body.vfix #tabbar{padding-bottom:calc(max(env(safe-area-inset-bottom,0px),24px) + 10px + var(--navExtra))}
+body.vfix .sheet{padding-bottom:calc(24px + max(env(safe-area-inset-bottom,0px),24px))}
+body.vfix .oinfo{padding-bottom:calc(20px + max(env(safe-area-inset-bottom,0px),24px))}
 /* ============ cards & common ============ */
 .card{
   background:var(--surface); border:1px solid var(--line); border-radius:var(--r);
@@ -294,8 +305,8 @@ input[type=range]{width:100%;accent-color:var(--accent);height:34px}
 <div id="app">
   <header id="hdr"></header>
   <main id="main"><div class="wrap" id="content"></div></main>
+  <nav id="tabbar"></nav>
 </div>
-<nav id="tabbar"></nav>
 <div id="overlays"></div>
 <canvas id="fx"></canvas>
 <div id="toasts"></div>
@@ -310,7 +321,7 @@ input[type=range]{width:100%;accent-color:var(--accent);height:34px}
              gamification · disasters · timer · screens · modals ·
              export/import · boot
 ================================================================ */
-const APP_VER='1.2.0';
+const APP_VER='1.3.0';
 const DAY=86400000, STAGES=8;
 
 /* ---------------- utils ---------------- */
@@ -2499,10 +2510,12 @@ function renderSettings(c){
     h('div',{style:'height:10px'}),
     h('button',{class:'btn ghost wide sm',onclick:()=>{
       healViewport();
-      const rows=[['standalone',VP.standalone],['screen',VP.screenH],['innerHeight',VP.innerH],
-        ['visualViewport',VP.vvH],['#app height',VP.appH],['healer deficit',VP.deficit],
-        ['env inset-bottom',VP.inset],['floor used',VP.floor],['bar height',VP.tabH],
-        ['bar bottom edge',VP.tabBottom]];
+      const rows=[['standalone',VP.standalone],['vfix applied',VP.vfix],
+        ['screen w×h',VP.screenW+'×'+VP.screenH],['heal target',VP.target],
+        ['body height',VP.bodyH],['grow applied',VP.grow],
+        ['innerHeight',VP.innerH],['visualViewport',VP.vvH],
+        ['env inset-bottom',VP.inset],['bar height',VP.barH],
+        ['bar bottom edge',VP.barBottom]];
       const body=h('div',null,
         h('div',{class:'small muted',style:'margin-bottom:10px'},'If the bar still looks wrong, screenshot this.'),
         ...rows.map(r=>h('div',{class:'row between',style:'padding:6px 0;border-bottom:1px solid var(--line)'},
@@ -2588,12 +2601,6 @@ async function wipeAll(){
 
 /* ---------------- iOS viewport healer & keyboard (landmine fixes) ---------------- */
 const IS_STANDALONE=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
-function screenTarget(){
-  /* screen.width/height never rotate on iOS — pick by orientation media query.
-     These are the ONLY honest dimensions in the standalone short-viewport bug. */
-  return matchMedia('(orientation: portrait)').matches
-    ? Math.max(screen.width,screen.height) : Math.min(screen.width,screen.height);
-}
 function measureInsetBottom(){
   const probe=document.createElement('div');
   probe.style.cssText='position:fixed;left:0;bottom:0;width:1px;height:env(safe-area-inset-bottom);pointer-events:none;opacity:0';
@@ -2603,43 +2610,51 @@ function measureInsetBottom(){
   return v;
 }
 const VP={};
+/* iOS-standalone shell healer — ported verbatim from IronLog, where this exact
+   shape was confirmed fixed on device. The webview canvas is full-screen, but
+   the layout viewport AND visualViewport both report short by status-bar +
+   home-indicator (~93pt), leaving dead space under the tab bar. The one
+   measurement iOS can't fudge in standalone is screen.width/height — the app
+   IS the screen. Grow-only (the keyboard only shrinks vv, so it can never
+   squash us), capped at 140px so nothing pathological stretches the shell. */
 function healViewport(){
-  const root=document.documentElement.style;
-  const inset=measureInsetBottom();
-  /* Home-indicator clearance. env() reports 0 in the bug state, so infer from
-     device class instead: every Face-ID-class iPhone (>=812pt) has an indicator. */
-  const tallDevice=Math.max(screen.width,screen.height)>=812;
-  const floor=IS_STANDALONE&&tallDevice&&inset<4 ? 24 : (tallDevice?8:6);
-  root.setProperty('--navFloor',floor+'px');
-  root.setProperty('--navExtra',(S.kv.navOffset||0)+'px');
-  /* Grow-only healer for the short-layout-viewport bug. Only #app is touched —
-     #tabbar sits outside it, pinned to the real viewport, so a mis-fire here
-     can no longer push the bar off the bottom of the screen. */
-  const app=$('#app');
+  document.documentElement.style.setProperty('--navExtra',(S.kv.navOffset||0)+'px');
+  let target=window.visualViewport?Math.round(visualViewport.height):0;
   if(IS_STANDALONE){
-    app.style.height='';                     // reset first so repeat calls can shrink back
-    const cur=app.getBoundingClientRect().height;
-    const target=screenTarget();
-    const deficit=target-cur;
-    if(deficit>2&&deficit<140)app.style.height=target+'px';
-    VP.deficit=Math.round(deficit);
-  }else{
-    app.style.height='';VP.deficit=0;
+    const portrait=matchMedia('(orientation: portrait)').matches;
+    const sh=portrait?Math.max(screen.width,screen.height):Math.min(screen.width,screen.height);
+    if(sh>target)target=sh;
   }
-  /* Publish the measured bar height so main can clear it exactly. */
+  if(!target)return;
+  const cur=Math.round(document.body.getBoundingClientRect().height);
+  const grow=target-cur;
+  if(grow>2&&grow<=140){
+    document.documentElement.style.height=target+'px';   // html clips at the ICB otherwise
+    document.body.style.height=target+'px';
+    /* in this state iOS reports safe-area-inset-bottom as 0, so give the nav
+       its home-indicator clearance explicitly (see the body.vfix rules) */
+    document.body.classList.add('vfix');
+  }
   const tb=$('#tabbar');
-  if(tb&&tb.children.length){
-    const r=tb.getBoundingClientRect();
-    root.setProperty('--tabH',Math.round(r.height)+'px');
-    VP.tabH=Math.round(r.height);VP.tabBottom=Math.round(r.bottom);
-  }
-  Object.assign(VP,{standalone:IS_STANDALONE,inset:Math.round(inset),floor,
-    screenH:screenTarget(),innerH:window.innerHeight,
-    vvH:window.visualViewport?Math.round(window.visualViewport.height):null,
-    appH:Math.round(app.getBoundingClientRect().height)});
+  Object.assign(VP,{standalone:IS_STANDALONE,vfix:document.body.classList.contains('vfix'),
+    inset:Math.round(measureInsetBottom()),target,bodyH:cur,grow,
+    screenW:screen.width,screenH:screen.height,innerH:window.innerHeight,
+    vvH:window.visualViewport?Math.round(visualViewport.height):null,
+    barBottom:tb&&tb.children.length?Math.round(tb.getBoundingClientRect().bottom):null,
+    barH:tb&&tb.children.length?Math.round(tb.getBoundingClientRect().height):null});
 }
+/* Heal within 1s whether or not an event fires — resize/orientationchange are
+   unreliable in standalone, and the bug state can appear after a resume. */
+setInterval(healViewport,1000);
 window.addEventListener('resize',()=>setTimeout(healViewport,80));
-window.addEventListener('orientationchange',()=>setTimeout(healViewport,350));
+window.addEventListener('orientationchange',()=>{
+  /* grow-only is sticky, so a portrait height would strand us in landscape —
+     clear, then re-heal against the new orientation */
+  document.documentElement.style.height='';
+  document.body.style.height='';
+  document.body.classList.remove('vfix');
+  setTimeout(healViewport,350);
+});
 document.addEventListener('focusin',e=>{
   if(e.target.matches('input,textarea,select'))setTimeout(()=>e.target.scrollIntoView({block:'center',behavior:'smooth'}),250);
 });
