@@ -15,6 +15,22 @@ const MIME = {
   '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.css': 'text/css'
 };
 function handler(req, res) {
+  // dev-only: the app POSTs a canvas dataURL here so frames can be inspected
+  // on disk when the preview pane isn't compositing. Writes to snaps/ only.
+  if (req.method === 'POST' && req.url.startsWith('/_snap')) {
+    let body = '';
+    req.on('data', c => { body += c; });
+    req.on('end', () => {
+      try {
+        const name = (new URL(req.url, 'http://x').searchParams.get('name') || 'snap').replace(/[^a-z0-9_-]/gi, '');
+        const b64 = body.replace(/^data:image\/\w+;base64,/, '');
+        fs.mkdirSync(path.join(ROOT, 'snaps'), { recursive: true });
+        fs.writeFileSync(path.join(ROOT, 'snaps', name + '.png'), Buffer.from(b64, 'base64'));
+        res.writeHead(200); res.end('ok');
+      } catch (e) { res.writeHead(500); res.end(String(e)); }
+    });
+    return;
+  }
   let p = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (p === '/') p = '/index.html';
   const file = path.join(ROOT, path.normalize(p).replace(/^([.][.][\\/])+/, ''));

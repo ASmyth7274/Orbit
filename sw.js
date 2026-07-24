@@ -1,6 +1,6 @@
 /* Orbit service worker — network-first (fresh online, full offline fallback).
    BUMP SW_VER together with APP_VER in index.html on EVERY change. */
-const SW_VER = '1.0.0';
+const SW_VER = '1.2.0';
 const CACHE = 'orbit-' + SW_VER;
 const PRECACHE = ['./', './index.html', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/maskable-512.png', './icons/apple-touch-icon-180.png'];
